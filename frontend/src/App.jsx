@@ -11,7 +11,7 @@ import {
 import "./App.css";
 
 
-const API = "http://127.0.0.1:8000";
+const API = "https://codementorai-1bp4.onrender.com";
 
 const starterCode = `# Welcome to CodeMentor AI!
 
