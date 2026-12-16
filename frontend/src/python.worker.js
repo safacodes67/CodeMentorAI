@@ -1,3 +1,4 @@
+
 import { loadPyodide } from "pyodide";
 
 let pyodideInstance = null;
@@ -10,7 +11,14 @@ self.onmessage = async (event) => {
 
   try {
     if (!pyodideInstance) {
-      pyodideInstance = await loadPyodide();
+      const indexURL = new URL(
+        "/pyodide/",
+        self.location.origin
+      ).href;
+
+      pyodideInstance = await loadPyodide({
+        indexURL,
+      });
     }
 
     pyodideInstance.setStdout({
@@ -25,10 +33,13 @@ self.onmessage = async (event) => {
       },
     });
 
-    // Program Input values are supplied one line at a time.
     let inputText = String(stdin ?? "").replace(/\r\n/g, "\n");
     const inputLines = inputText.length ? inputText.split("\n") : [];
-    if (inputText.endsWith("\n")) inputLines.pop();
+
+    if (inputText.endsWith("\n")) {
+      inputLines.pop();
+    }
+
     let inputIndex = 0;
 
     pyodideInstance.setStdin({
@@ -45,11 +56,17 @@ self.onmessage = async (event) => {
 
     if (!debug) {
       await pyodideInstance.runPythonAsync(code);
-      self.postMessage({ id, success: true, output, errors });
+
+      self.postMessage({
+        id,
+        success: true,
+        output,
+        errors,
+      });
+
       return;
     }
 
-    // Trace only the user's code and save a snapshot of variables per executed line.
     pyodideInstance.globals.set("__cm_user_code", code);
 
     const debuggerRunner = `
@@ -61,29 +78,46 @@ _cm_steps = []
 _cm_error = ""
 _cm_globals = {"__name__": "__main__"}
 
-
 def _cm_trace(frame, event, arg):
     if event == "line" and frame.f_code.co_filename == "<codementor-user-code>":
         if len(_cm_steps) < 3000:
             _cm_vars = {}
+
             for _cm_name, _cm_value in frame.f_locals.items():
                 if not _cm_name.startswith("__"):
                     try:
                         _cm_repr = repr(_cm_value)
                     except Exception:
                         _cm_repr = "<unavailable>"
+
                     if len(_cm_repr) > 300:
                         _cm_repr = _cm_repr[:297] + "..."
+
                     _cm_vars[_cm_name] = _cm_repr
-            _cm_steps.append({"line": frame.f_lineno, "variables": _cm_vars})
+
+            _cm_steps.append({
+                "line": frame.f_lineno,
+                "variables": _cm_vars
+            })
+
     return _cm_trace
 
-
 sys.settrace(_cm_trace)
+
 try:
-    exec(compile(__cm_user_code, "<codementor-user-code>", "exec"), _cm_globals, _cm_globals)
+    exec(
+        compile(
+            __cm_user_code,
+            "<codementor-user-code>",
+            "exec"
+        ),
+        _cm_globals,
+        _cm_globals
+    )
+
 except Exception:
     _cm_error = traceback.format_exc()
+
 finally:
     sys.settrace(None)
 
@@ -93,8 +127,12 @@ _cm_trace_error = _cm_error
 
     await pyodideInstance.runPythonAsync(debuggerRunner);
 
-    const debugStepsJson = pyodideInstance.globals.get("_cm_trace_json");
-    const debugError = pyodideInstance.globals.get("_cm_trace_error") || "";
+    const debugStepsJson =
+      pyodideInstance.globals.get("_cm_trace_json");
+
+    const debugError =
+      pyodideInstance.globals.get("_cm_trace_error") || "";
+
     let debugSteps = [];
 
     try {
@@ -116,6 +154,7 @@ _cm_trace_error = _cm_error
       debugSteps,
       debugError,
     });
+
   } catch (error) {
     self.postMessage({
       id,
